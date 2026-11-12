@@ -1,5 +1,5 @@
 // 全局变量
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["heimuer"]'); // 默认选中黑木耳
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
 // 添加当前播放的集数索引
@@ -13,6 +13,21 @@ let episodesReversed = false;
 
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function() {
+    if (localStorage.getItem('defaultSourcesVersion') !== '1') {
+        const defaultAPIs = Object.keys(API_SITES).filter(apiKey => !API_SITES[apiKey].adult);
+        const selectedCustomAPIs = selectedAPIs.filter(apiId => apiId.startsWith('custom_'));
+        selectedAPIs = [...new Set([...defaultAPIs, ...selectedCustomAPIs])];
+        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+        localStorage.setItem('defaultSourcesVersion', '1');
+    }
+
+    if (localStorage.getItem('yellowFilterEnabled') === null) {
+        localStorage.setItem('yellowFilterEnabled', 'true');
+    }
+    if (localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) === null) {
+        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
+    }
+
     // 初始化API复选框
     initAPICheckboxes();
     
@@ -24,20 +39,6 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // 渲染搜索历史
     renderSearchHistory();
-    
-    // 设置默认API选择（如果是第一次加载）
-    if (!localStorage.getItem('hasInitializedDefaults')) {
-        // 仅选择黑木耳源
-        selectedAPIs = ["heimuer"];
-        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-        
-        // 默认选中过滤开关
-        localStorage.setItem('yellowFilterEnabled', 'true');
-        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
-        
-        // 标记已初始化默认值
-        localStorage.setItem('hasInitializedDefaults', 'true');
-    }
     
     // 设置黄色内容过滤开关初始状态
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
@@ -961,15 +962,3 @@ function toggleEpisodeOrder() {
         }
     }
 }
-
-// app.js 或路由文件中
-const authMiddleware = require('./middleware/auth');
-const config = require('./config');
-
-// 对所有请求启用鉴权（按需调整作用范围）
-if (config.auth.enabled) {
-  app.use(authMiddleware);
-}
-
-// 或者针对特定路由
-app.use('/api', authMiddleware);

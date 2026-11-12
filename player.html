@@ -170,6 +170,7 @@
                     <div class="error-icon">⚠️</div>
                     <div id="error-message">视频加载失败</div>
                     <div style="margin-top: 10px; font-size: 14px; color: #aaa;">请尝试其他视频源或稍后重试</div>
+                    <button type="button" onclick="retryPlayback()" class="mt-4 px-4 py-2 bg-blue-600 rounded-lg">重新加载视频</button>
                 </div>
             </div>
         </div>
@@ -232,6 +233,7 @@
     <script src="https://s4.zstatic.net/ajax/libs/hls.js/1.5.6/hls.min.js" integrity="sha256-X1GmLMzVcTBRiGjEau+gxGpjRK96atNczcLBg5w6hKA=" crossorigin="anonymous"></script>
     <script src="https://s4.zstatic.net/ajax/libs/dplayer/1.26.0/DPlayer.min.js" integrity="sha256-OJg03lDZP0NAcl3waC9OT5jEa8XZ8SM2n081Ik953o4=" crossorigin="anonymous"></script>
     <script src="js/config.js"></script>
+    <script src="js/playback-recovery.js"></script>
     <script>
         // 全局变量
         let currentVideoTitle = '';
@@ -240,12 +242,12 @@
         let episodesReversed = false;
         let dp = null;
         let currentHls = null; // 跟踪当前HLS实例
+        let playbackRecovery = null;
         let autoplayEnabled = true; // 默认开启自动连播
         let isUserSeeking = false; // 跟踪用户是否正在拖动进度条
         let videoHasEnded = false; // 跟踪视频是否已经自然结束
         let userClickedPosition = null; // 记录用户点击的位置
         let shortcutHintTimeout = null; // 用于控制快捷键提示显示时间
-        let adFilteringEnabled = true; // 默认开启广告过滤
         let progressSaveInterval = null; // 定期保存进度的计时器
 
         // 页面加载
@@ -263,9 +265,6 @@
             // 设置自动连播开关状态
             autoplayEnabled = localStorage.getItem('autoplayEnabled') !== 'false'; // 默认为true
             document.getElementById('autoplayToggle').checked = autoplayEnabled;
-            
-            // 获取广告过滤设置
-            adFilteringEnabled = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
             
             // 监听自动连播开关变化
             document.getElementById('autoplayToggle').addEventListener('change', function(e) {
@@ -414,11 +413,16 @@
         // 初始化播放器
         function initPlayer(videoUrl) {
             if (!videoUrl) return;
+            if (playbackRecovery) playbackRecovery.destroy();
+            playbackRecovery = null;
+            if (currentHls) currentHls.destroy();
+            currentHls = null;
+            if (dp) dp.destroy();
+            dp = null;
 
             // 配置HLS.js选项
             const hlsConfig = {
                 debug: false,
-                loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
                 enableWorker: true,
                 lowLatencyMode: false,
                 backBufferLength: 90,
@@ -477,109 +481,54 @@
                     pic: 'https://img.picgo.net/2025/04/12/image362e7d38b4af4a74.png', // 设置视频封面图
                     customType: {
                         hls: function(video, player) {
-                            // 清理之前的HLS实例
-                            if (currentHls && currentHls.destroy) {
-                                try {
-                                    currentHls.destroy();
-                                } catch (e) {
-                                    console.warn('销毁旧HLS实例出错:', e);
-                                }
-                            }
-                            
-                            // 创建新的HLS实例
-                            const hls = new Hls(hlsConfig);
-                            currentHls = hls;
-                            
-                            // 跟踪是否已经显示错误
-                            let errorDisplayed = false;
-                            // 跟踪是否有错误发生
-                            let errorCount = 0;
-                            // 跟踪视频是否开始播放
-                            let playbackStarted = false;
-                            // 跟踪视频是否出现bufferAppendError
-                            let bufferAppendErrorCount = 0;
-                            
-                            // 监听视频播放事件
-                            video.addEventListener('playing', function() {
-                                playbackStarted = true;
+                            if (playbackRecovery) playbackRecovery.destroy();
+                            const sourceUrl = video.src || videoUrl;
+                            const nativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
+                            video.setAttribute('playsinline', '');
+                            video.setAttribute('webkit-playsinline', '');
+
+                            const hidePlaybackMessage = () => {
                                 document.getElementById('loading').style.display = 'none';
                                 document.getElementById('error').style.display = 'none';
-                            });
-                            
-                            // 监听视频进度事件
-                            video.addEventListener('timeupdate', function() {
-                                if (video.currentTime > 1) {
-                                    // 视频进度超过1秒，隐藏错误（如果存在）
+                            };
+                            let recovery;
+                            const loadVideo = position => {
+                                if (currentHls) currentHls.destroy();
+                                currentHls = null;
+                                if (nativeHls) {
+                                    video.src = sourceUrl;
+                                    video.load();
+                                } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                                    const hls = new Hls({ ...hlsConfig, startPosition: position > 0 ? position : -1 });
+                                    currentHls = hls;
+                                    hls.on(Hls.Events.MANIFEST_PARSED, () => recovery.play());
+                                    hls.on(Hls.Events.ERROR, (event, data) => {
+                                        if (data.fatal) recovery.recover();
+                                    });
+                                    hls.loadSource(sourceUrl);
+                                    hls.attachMedia(video);
+                                } else {
+                                    recovery.destroy();
+                                    showError('当前浏览器不支持此视频格式，请更换浏览器或视频源');
+                                }
+                            };
+                            recovery = new window.PlaybackRecovery(video, {
+                                reload: loadVideo,
+                                onRecovered: hidePlaybackMessage,
+                                onLoading: message => {
                                     document.getElementById('error').style.display = 'none';
+                                    const loading = document.getElementById('loading');
+                                    loading.style.display = 'flex';
+                                    loading.textContent = message;
+                                },
+                                onFailure: showError,
+                                onPlayBlocked: () => {
+                                    hidePlaybackMessage();
+                                    player.notice('请点按播放按钮继续播放', 5000);
                                 }
                             });
-                            
-                            hls.loadSource(video.src);
-                            hls.attachMedia(video);
-                            
-                            hls.on(Hls.Events.MANIFEST_PARSED, function() {
-                                video.play().catch(e => {
-                                    console.warn('自动播放被阻止:', e);
-                                });
-                            });
-                            
-                            hls.on(Hls.Events.ERROR, function(event, data) {
-                                console.log('HLS事件:', event, '数据:', data);
-                                
-                                // 增加错误计数
-                                errorCount++;
-                                
-                                // 处理bufferAppendError
-                                if (data.details === 'bufferAppendError') {
-                                    bufferAppendErrorCount++;
-                                    console.warn(`bufferAppendError 发生 ${bufferAppendErrorCount} 次`);
-                                    
-                                    // 如果视频已经开始播放，则忽略这个错误
-                                    if (playbackStarted) {
-                                        console.log('视频已在播放中，忽略bufferAppendError');
-                                        return;
-                                    }
-                                    
-                                    // 如果出现多次bufferAppendError但视频未播放，尝试恢复
-                                    if (bufferAppendErrorCount >= 3) {
-                                        hls.recoverMediaError();
-                                    }
-                                }
-                                
-                                // 如果是致命错误，且视频未播放
-                                if (data.fatal && !playbackStarted) {
-                                    console.error('致命HLS错误:', data);
-                                    
-                                    // 尝试恢复错误
-                                    switch(data.type) {
-                                        case Hls.ErrorTypes.NETWORK_ERROR:
-                                            console.log("尝试恢复网络错误");
-                                            hls.startLoad();
-                                            break;
-                                        case Hls.ErrorTypes.MEDIA_ERROR:
-                                            console.log("尝试恢复媒体错误");
-                                            hls.recoverMediaError();
-                                            break;
-                                        default:
-                                            // 仅在多次恢复尝试后显示错误
-                                            if (errorCount > 3 && !errorDisplayed) {
-                                                errorDisplayed = true;
-                                                showError('视频加载失败，可能是格式不兼容或源不可用');
-                                            }
-                                            break;
-                                    }
-                                }
-                            });
-                            
-                            // 监听分段加载事件
-                            hls.on(Hls.Events.FRAG_LOADED, function() {
-                                document.getElementById('loading').style.display = 'none';
-                            });
-                            
-                            // 监听级别加载事件
-                            hls.on(Hls.Events.LEVEL_LOADED, function() {
-                                document.getElementById('loading').style.display = 'none';
-                            });
+                            playbackRecovery = recovery;
+                            loadVideo(0);
                         }
                     }
                 }
@@ -620,15 +569,6 @@
                 startProgressSaveInterval();
             });
 
-            dp.on('error', function() {
-                // 检查视频是否已经在播放
-                if (dp.video && dp.video.currentTime > 1) {
-                    console.log('发生错误，但视频已在播放中，忽略');
-                    return;
-                }
-                showError('视频播放失败，请检查视频源或网络连接');
-            });
-            
             // 添加seeking和seeked事件监听器，以检测用户是否在拖动进度条
             dp.on('seeking', function() {
                 isUserSeeking = true;
@@ -721,58 +661,12 @@
             }, 10000);
         }
 
-        // 自定义M3U8 Loader用于过滤广告
-        class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
-            constructor(config) {
-                super(config);
-                const load = this.load.bind(this);
-                this.load = function(context, config, callbacks) {
-                    // 拦截manifest和level请求
-                    if (context.type === 'manifest' || context.type === 'level') {
-                        const onSuccess = callbacks.onSuccess;
-                        callbacks.onSuccess = function(response, stats, context) {
-                            // 如果是m3u8文件，处理内容以移除广告分段
-                            if (response.data && typeof response.data === 'string') {
-                                // 过滤掉广告段 - 实现更精确的广告过滤逻辑
-                                response.data = filterAdsFromM3U8(response.data, true);
-                            }
-                            return onSuccess(response, stats, context);
-                        };
-                    }
-                    // 执行原始load方法
-                    load(context, config, callbacks);
-                };
-            }
-        }
-
-        // M3U8清单广告过滤函数
-        function filterAdsFromM3U8(m3u8Content, strictMode = false) {
-            if (!m3u8Content) return '';
-            
-            // 按行分割M3U8内容
-            const lines = m3u8Content.split('\n');
-            const filteredLines = [];
-            
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                
-                // 只过滤#EXT-X-DISCONTINUITY标识
-                if (!line.includes('#EXT-X-DISCONTINUITY')) {
-                    filteredLines.push(line);
-                }
-            }
-            
-            return filteredLines.join('\n');
+        function retryPlayback() {
+            if (playbackRecovery) playbackRecovery.retry();
         }
 
         // 显示错误
         function showError(message) {
-            // 在视频已经播放的情况下不显示错误
-            if (dp && dp.video && dp.video.currentTime > 1) {
-                console.log('忽略错误:', message);
-                return;
-            }
-            
             document.getElementById('loading').style.display = 'none';
             document.getElementById('error').style.display = 'flex';
             document.getElementById('error-message').textContent = message;
@@ -896,11 +790,10 @@
                     
                     // 确保播放开始
                     const playPromise = dp.play();
+                    const activeRecovery = playbackRecovery;
                     if (playPromise !== undefined) {
                         playPromise.catch(error => {
-                            console.warn('播放失败，尝试重新初始化:', error);
-                            // 如果切换视频失败，重新初始化播放器
-                            initPlayer(url);
+                            if (activeRecovery) activeRecovery.handlePlayError(error);
                         });
                     }
                 } catch (e) {
