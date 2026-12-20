@@ -1,7 +1,7 @@
 // 改进的API请求处理函数
 async function handleApiRequest(url) {
     const customApi = url.searchParams.get('customApi') || '';
-    const source = url.searchParams.get('source') || 'heimuer';
+    const source = url.searchParams.get('source') || 'mdzy';
     
     try {
         if (url.pathname === '/api/search') {
@@ -69,7 +69,7 @@ async function handleApiRequest(url) {
         // 详情处理
         if (url.pathname === '/api/detail') {
             const id = url.searchParams.get('id');
-            const sourceCode = url.searchParams.get('source') || 'heimuer'; // 获取源代码
+            const sourceCode = url.searchParams.get('source') || 'mdzy'; // 获取源代码
             
             if (!id) {
                 throw new Error('缺少视频ID参数');
@@ -90,7 +90,7 @@ async function handleApiRequest(url) {
             }
 
             // 对于特殊源，使用特殊处理方式
-            if ((sourceCode === 'ffzy' || sourceCode === 'jisu' || sourceCode === 'huangcang') && API_SITES[sourceCode].detail) {
+            if (sourceCode === 'huangcang' && API_SITES[sourceCode].detail) {
                 return await handleSpecialSourceDetail(id, sourceCode);
             }
             
@@ -136,10 +136,23 @@ async function handleApiRequest(url) {
                 if (videoDetail.vod_play_url) {
                     // 分割不同播放源
                     const playSources = videoDetail.vod_play_url.split('$$$');
+                    const playFroms = (videoDetail.vod_play_from || '').split('$$$');
+                    const hasM3u8Episodes = source => source.split('#').some(episode => {
+                        const parts = episode.split('$');
+                        const episodeUrl = parts.length > 1 ? parts[1] : '';
+                        return /^https?:\/\/.+\.m3u8(\?|$)/.test(episodeUrl);
+                    });
+
+                    // 优先选择真正的 m3u8 播放源：有些采集站把网页分享页排在第一位
+                    let mainSource = playSources[0];
+                    const taggedM3u8Index = playSources.findIndex((source, index) =>
+                        /m3u8/i.test(playFroms[index] || '') && hasM3u8Episodes(source)
+                    );
+                    const m3u8Index = taggedM3u8Index >= 0 ? taggedM3u8Index : playSources.findIndex(hasM3u8Episodes);
+                    if (m3u8Index >= 0) mainSource = playSources[m3u8Index];
                     
                     // 提取第一个播放源的集数（通常为主要源）
-                    if (playSources.length > 0) {
-                        const mainSource = playSources[0];
+                    if (mainSource) {
                         const episodeList = mainSource.split('#');
                         
                         // 从每个集数中提取URL

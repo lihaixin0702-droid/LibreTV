@@ -2,6 +2,13 @@
 let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
+// 默认源列表版本与上一版默认源（用于老用户迁移时识别新增和已下线的源）
+const DEFAULT_SOURCES_VERSION = '2';
+const PREVIOUS_DEFAULT_SOURCE_IDS = [
+    'heimuer', 'ffzy', 'tyyszy', 'zy360', 'wolong', 'cjhw', 'hwba',
+    'jisu', 'dbzy', 'bfzy', 'mozhua', 'mdzy', 'ruyi'
+];
+
 // 添加当前播放的集数索引
 let currentEpisodeIndex = 0;
 // 添加当前视频的所有集数
@@ -13,13 +20,7 @@ let episodesReversed = false;
 
 // 页面初始化
 document.addEventListener('DOMContentLoaded', function() {
-    if (localStorage.getItem('defaultSourcesVersion') !== '1') {
-        const defaultAPIs = Object.keys(API_SITES).filter(apiKey => !API_SITES[apiKey].adult);
-        const selectedCustomAPIs = selectedAPIs.filter(apiId => apiId.startsWith('custom_'));
-        selectedAPIs = [...new Set([...defaultAPIs, ...selectedCustomAPIs])];
-        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-        localStorage.setItem('defaultSourcesVersion', '1');
-    }
+    migrateDefaultSources();
 
     if (localStorage.getItem('yellowFilterEnabled') === null) {
         localStorage.setItem('yellowFilterEnabled', 'true');
@@ -58,6 +59,30 @@ document.addEventListener('DOMContentLoaded', function() {
     // 初始检查成人API选中状态
     setTimeout(checkAdultAPIsSelected, 100);
 });
+
+// 默认源列表升级迁移：保留仍有效的已选内置源、自定义源和过滤偏好，补充新增源并清理已下线源
+function migrateDefaultSources() {
+    const version = localStorage.getItem('defaultSourcesVersion');
+    if (version === DEFAULT_SOURCES_VERSION) return;
+
+    const normalAPIs = Object.keys(API_SITES).filter(apiKey => !API_SITES[apiKey].adult);
+    const selectedCustomAPIs = selectedAPIs.filter(apiId => apiId.startsWith('custom_'));
+    let nextSelectedAPIs;
+
+    if (version === '1') {
+        const preservedBuiltInAPIs = selectedAPIs.filter(apiId =>
+            !apiId.startsWith('custom_') && Boolean(API_SITES[apiId])
+        );
+        const newlyAddedAPIs = normalAPIs.filter(apiId => !PREVIOUS_DEFAULT_SOURCE_IDS.includes(apiId));
+        nextSelectedAPIs = [...preservedBuiltInAPIs, ...newlyAddedAPIs, ...selectedCustomAPIs];
+    } else {
+        nextSelectedAPIs = [...normalAPIs, ...selectedCustomAPIs];
+    }
+
+    selectedAPIs = [...new Set(nextSelectedAPIs)];
+    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    localStorage.setItem('defaultSourcesVersion', DEFAULT_SOURCES_VERSION);
+}
 
 // 初始化API复选框
 function initAPICheckboxes() {
