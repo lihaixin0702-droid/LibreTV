@@ -1,4 +1,10 @@
 // UI相关函数
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+}
+
 function toggleSettings(e) {
     // 阻止事件冒泡，防止触发document的点击事件
     e && e.stopPropagation();
@@ -312,15 +318,12 @@ function loadViewingHistory() {
     }
     
     // 渲染历史记录
-    historyList.innerHTML = history.map(item => {
+    historyList.innerHTML = history.map((item, index) => {
         // 防止XSS
-        const safeTitle = item.title
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+        const safeTitle = escapeHtml(item.title);
         
         const safeSource = item.sourceName ? 
-            item.sourceName.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : 
+            escapeHtml(item.sourceName) :
             '未知来源';
             
         const episodeText = item.episodeIndex !== undefined ? 
@@ -343,13 +346,10 @@ function loadViewingHistory() {
             `;
         }
         
-        // 为防止XSS，使用encodeURIComponent编码URL
-        const safeURL = encodeURIComponent(item.url);
-        
         // 构建历史记录项HTML，添加删除按钮，需要放在position:relative的容器中
         return `
-            <div class="history-item cursor-pointer relative group" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
-                <button onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')" 
+            <div class="history-item cursor-pointer relative group" data-history-index="${index}" role="button" tabindex="0" aria-label="继续观看 ${safeTitle}">
+                <button type="button" data-delete-history="${index}"
                         class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-gray-400 hover:text-red-400 p-1 rounded-full hover:bg-gray-800 z-10"
                         title="删除记录">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -370,6 +370,22 @@ function loadViewingHistory() {
         `;
     }).join('');
     
+    historyList.querySelectorAll('[data-history-index]').forEach(row => {
+        const item = history[Number(row.dataset.historyIndex)];
+        const resume = () => playFromHistory(item.url, item.title, item.episodeIndex || 0, item.playbackPosition || 0);
+        row.addEventListener('click', resume);
+        row.addEventListener('keydown', event => {
+            if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                resume();
+            }
+        });
+        row.querySelector('[data-delete-history]').addEventListener('click', event => {
+            event.stopPropagation();
+            deleteHistoryItem(encodeURIComponent(item.url));
+        });
+    });
+
     // 检查是否存在较多历史记录，添加底部边距确保底部按钮不会挡住内容
     if (history.length > 5) {
         historyList.classList.add('pb-4');
@@ -414,28 +430,26 @@ function deleteHistoryItem(encodedUrl) {
 
 // 从历史记录播放
 function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
-    // 构造带播放进度参数的URL
-    const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
-    
-    if (url.includes('?')) {
-        // URL已有参数，确保包含必要参数
-        let playUrl = url;
-        
-        // 添加集数参数（如果没有）
-        if (!url.includes('index=') && episodeIndex > 0) {
-            playUrl += `&index=${episodeIndex}`;
+    try {
+        const savedUrl = new URL(url, window.location.href);
+        if (!['http:', 'https:'].includes(savedUrl.protocol)) throw new Error('无效的视频链接');
+        const playerUrl = new URL('player.html', window.location.href);
+        // Cloudflare Pages 将 player.html 重定向到 player，历史记录可能保存任一路径。
+        const isPlayerUrl = savedUrl.origin === playerUrl.origin &&
+            (savedUrl.pathname === playerUrl.pathname || savedUrl.pathname === new URL('player', playerUrl).pathname);
+        const target = isPlayerUrl ? savedUrl : playerUrl;
+        if (!isPlayerUrl) target.searchParams.set('url', savedUrl.href);
+        target.searchParams.set('title', title || '未知视频');
+        target.searchParams.set('index', Math.max(0, Math.floor(Number(episodeIndex) || 0)));
+        // set 覆盖旧参数，避免多次续播后携带重复的 position 并恢复到旧位置。
+        target.searchParams.delete('position');
+        if (Number.isFinite(Number(playbackPosition)) && Number(playbackPosition) > 10) {
+            target.searchParams.set('position', Math.floor(Number(playbackPosition)));
         }
-        
-        // 添加播放位置参数
-        if (playbackPosition > 10) {
-            playUrl += positionParam;
-        }
-        
-        window.open(playUrl, '_blank');
-    } else {
-        // 原始URL，添加完整参数
-        const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}`;
-        window.open(playerUrl, '_blank');
+        window.open(target.href, '_blank');
+    } catch (error) {
+        console.error('恢复观看记录失败:', error);
+        showToast('观看记录中的视频链接无效，请重新搜索', 'error');
     }
 }
 

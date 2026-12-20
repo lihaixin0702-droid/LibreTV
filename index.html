@@ -179,11 +179,11 @@
                     <div class="flex">
                         <input type="text" 
                                id="searchInput" 
-                               class="w-full bg-[#111] border border-[#333] text-white px-6 py-4 rounded-l-lg focus:outline-none focus:border-white transition-colors" 
+                               class="min-w-0 flex-1 bg-[#111] border border-[#333] text-white px-6 py-4 rounded-l-lg focus:outline-none focus:border-white transition-colors"
                                placeholder="搜索你喜欢的视频..."
                                aria-label="视频搜索框">
                         <button onclick="search()" 
-                                class="px-8 py-4 bg-white text-black font-medium rounded-r-lg hover:bg-gray-200 transition-colors"
+                                class="shrink-0 whitespace-nowrap px-6 sm:px-8 py-4 bg-white text-black font-medium rounded-r-lg hover:bg-gray-200 transition-colors"
                                 aria-label="搜索按钮">
                             搜索
                         </button>
@@ -199,6 +199,7 @@
             
             <!-- 搜索结果：初始隐藏 -->
             <div id="resultsArea" class="w-full hidden">
+                <p id="searchStatus" class="text-sm text-gray-400 mb-4" role="status" aria-live="polite" aria-atomic="true"></p>
                 <div id="results" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
                 </div>
             </div>
