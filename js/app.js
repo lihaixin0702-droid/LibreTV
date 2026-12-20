@@ -3,11 +3,12 @@ let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
 // 默认源列表版本与上一版默认源（用于老用户迁移时识别新增和已下线的源）
-const DEFAULT_SOURCES_VERSION = '2';
-const PREVIOUS_DEFAULT_SOURCE_IDS = [
+const DEFAULT_SOURCES_VERSION = '3';
+const V1_DEFAULT_SOURCE_IDS = [
     'heimuer', 'ffzy', 'tyyszy', 'zy360', 'wolong', 'cjhw', 'hwba',
     'jisu', 'dbzy', 'bfzy', 'mozhua', 'mdzy', 'ruyi'
 ];
+const V2_DEFAULT_SOURCE_IDS = ['mdzy', 'ruyi', 'hongniu', 'jinying'];
 
 // 添加当前播放的集数索引
 let currentEpisodeIndex = 0;
@@ -69,11 +70,12 @@ function migrateDefaultSources() {
     const selectedCustomAPIs = selectedAPIs.filter(apiId => apiId.startsWith('custom_'));
     let nextSelectedAPIs;
 
-    if (version === '1') {
+    if (version === '1' || version === '2') {
+        const previousDefaultAPIs = version === '1' ? V1_DEFAULT_SOURCE_IDS : V2_DEFAULT_SOURCE_IDS;
         const preservedBuiltInAPIs = selectedAPIs.filter(apiId =>
             !apiId.startsWith('custom_') && Boolean(API_SITES[apiId])
         );
-        const newlyAddedAPIs = normalAPIs.filter(apiId => !PREVIOUS_DEFAULT_SOURCE_IDS.includes(apiId));
+        const newlyAddedAPIs = normalAPIs.filter(apiId => !previousDefaultAPIs.includes(apiId));
         nextSelectedAPIs = [...preservedBuiltInAPIs, ...newlyAddedAPIs, ...selectedCustomAPIs];
     } else {
         nextSelectedAPIs = [...normalAPIs, ...selectedCustomAPIs];

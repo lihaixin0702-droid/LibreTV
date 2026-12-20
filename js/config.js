@@ -37,6 +37,14 @@ const API_SITES = {
         api: 'https://jyzyapi.com',
         name: '金鹰资源',
     },
+    zy360new: {
+        api: 'https://360zyzz.com',
+        name: '360资源',
+    },
+    dzzy: {
+        api: 'https://cdn.dzzyapi.com',
+        name: '大众资源',
+    },
     ckzy: {
         api: 'https://www.ckzy1.com',
         name: 'CK资源',

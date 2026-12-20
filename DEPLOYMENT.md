@@ -4,6 +4,13 @@
 
 源码分支：`static`。此分支不与 Next.js 版本的 `main` 混用。
 
+## 2026 年 12 月 20 日再次更新
+
+- 新增 2 个实测可播放的普通内置源：**360资源**（`https://360zyzz.com`，播放域名 `vod.guoluche.com`）、**大众资源**（`https://cdn.dzzyapi.com`，播放域名 `cdn.dzzybf2.com` 等）。
+- 默认源列表版本升级为 `defaultSourcesVersion=3`：新用户默认勾选全部 6 个可用源（魔都、如意、红牛、金鹰、360、大众）；`version=1` 或 `version=2` 的老用户一次性迁移，保留仍有效的已选内置源、已选自定义源和过滤偏好，自动补入本次新增源，之后的手动勾选继续长期保存。
+- 候选筛选中发现不少公开采集接口已失效：部分域名经线上代理返回 Cloudflare 530（源站解析失败）或 403，部分接口不支持按关键词搜索，部分接口能搜索但播放域名 404/403/连接重置，或分片为伪造图片、AES 密钥与分片 502。以上均未纳入。
+- 已知局限：大众资源部分影片（如《三体》）使用的分片 CDN 返回 502，暂不可播放；360资源目录没有 1986 版《西游记》剧集。第三方源长期可用性仍由第三方决定。
+
 ## 2026 年 12 月 20 日更新
 
 - 清理默认内置源：移除搜索或播放已失效的 11 个普通源（黑木耳、非凡影视、天涯资源、360资源、卧龙资源、新华为、华为吧资源、极速资源、豆瓣资源、暴风资源、魔爪资源），保留魔都资源、如意资源，新增红牛资源、金鹰资源。
@@ -39,7 +46,7 @@ npx --yes wrangler@4.153.0 pages deploy . --project-name libretv-lihaixin --bran
 
 ## 验证文件
 
-- 源选择与迁移回归：`.deployment/source-regression.cjs`，13 项检查。
+- 源选择与迁移回归：`.deployment/source-regression.cjs`，16 项检查（覆盖 v1、v2 老用户迁移到 v3）。
 - 页面综合回归（新用户默认源、老用户迁移、搜索、播放恢复、切集）：`.deployment/verify-fixes.cjs`。
-- 内置源真实播放流程（搜索 → 详情 → 第 1 集 → 下一集）：`.deployment/source-playback-e2e.cjs`。
+- 内置源真实播放流程（搜索 → 详情 → 第 1 集 → 下一集）：`.deployment/source-playback-e2e.cjs`，10 组。
 - 本地与发布后结果：`.deployment/local-*.json`、`.deployment/published-*.json` 以及对应 `.png` 截图。
