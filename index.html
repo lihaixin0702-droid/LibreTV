@@ -97,6 +97,16 @@
                 </div>
                 
                 <!-- API信息显示 -->
+                <label class="block text-sm text-gray-200">
+                    广告筛选
+                    <select id="adSourceMode" class="mt-1 w-full bg-[#222] border border-[#444] text-sm rounded p-2" aria-describedby="adSourceNote">
+                        <option value="all">使用全部已选源</option>
+                        <option value="breaks">避开已知视频插播</option>
+                        <option value="strict">同时避开插播和片头文字广告</option>
+                    </select>
+                </label>
+                <p id="adSourceNote" class="text-xs text-gray-400 mt-1 mb-2">魔都、360、HG 抽查有插播，红牛、金鹰、大众有片头文字广告。仅按抽查记录筛选，不能保证全程无广告。自定义源不受影响。</p>
+                <p id="searchSourceCount" role="status" class="text-xs text-cyan-300 mb-2" hidden></p>
                 <div class="text-xs text-gray-500 flex justify-between items-center">
                     <span>已选API数量：<span id="selectedApiCount" class="text-white">0</span></span>
                     <span id="siteStatus" class="ml-2"></span>
@@ -321,6 +331,9 @@
     </script>
 
     <script src="js/config.js"></script>
+    <script src="js/storage.js"></script>
+    <script src="js/sources.js"></script>
+    <script src="js/playback-state.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/api.js"></script>
     <script src="js/password.js"></script>
@@ -341,7 +354,7 @@
         // 在页面加载完成后检查用户是否首次访问
         document.addEventListener('DOMContentLoaded', function() {
             // 检查用户是否已经看过声明
-            const hasSeenDisclaimer = localStorage.getItem('hasSeenDisclaimer');
+            const hasSeenDisclaimer = siteStorage.getItem('hasSeenDisclaimer') === 'true';
             
             if (!hasSeenDisclaimer) {
                 // 显示弹窗
@@ -351,7 +364,7 @@
                 // 添加接受按钮事件
                 document.getElementById('acceptDisclaimerBtn').addEventListener('click', function() {
                     // 保存用户已看过声明的状态
-                    localStorage.setItem('hasSeenDisclaimer', 'true');
+                    siteStorage.setItem('hasSeenDisclaimer', 'true');
                     // 隐藏弹窗
                     disclaimerModal.style.display = 'none';
                 });

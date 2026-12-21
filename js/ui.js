@@ -114,26 +114,11 @@ function closeModal() {
 
 // 获取搜索历史的增强版本 - 支持新旧格式
 function getSearchHistory() {
-    try {
-        const data = localStorage.getItem(SEARCH_HISTORY_KEY);
-        if (!data) return [];
-        
-        const parsed = JSON.parse(data);
-        
-        // 检查是否是数组
-        if (!Array.isArray(parsed)) return [];
-        
-        // 支持旧格式（字符串数组）和新格式（对象数组）
-        return parsed.map(item => {
-            if (typeof item === 'string') {
-                return { text: item, timestamp: 0 };
-            }
-            return item;
-        }).filter(item => item && item.text);
-    } catch (e) {
-        console.error('获取搜索历史出错:', e);
-        return [];
-    }
+    const parsed = siteStorage.readJSON(SEARCH_HISTORY_KEY);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(item => typeof item === 'string' ? { text: item, timestamp: 0 } : item)
+        .filter(item => typeof item?.text === 'string' && item.text.trim())
+        .map(item => ({text: item.text, timestamp: Number.isFinite(item.timestamp) ? item.timestamp : 0}));
 }
 
 // 保存搜索历史的增强版本 - 添加时间戳和最大数量限制，现在缓存2个月
@@ -169,19 +154,7 @@ function saveSearchHistory(query) {
         history = history.slice(0, MAX_HISTORY_ITEMS);
     }
     
-    try {
-        localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history));
-    } catch (e) {
-        console.error('保存搜索历史失败:', e);
-        // 如果存储失败（可能是localStorage已满），尝试清理旧数据
-        try {
-            localStorage.removeItem(SEARCH_HISTORY_KEY);
-            localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history.slice(0, 3)));
-        } catch (e2) {
-            console.error('再次保存搜索历史失败:', e2);
-        }
-    }
-    
+    siteStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history));
     renderSearchHistory();
 }
 
@@ -230,7 +203,7 @@ function renderSearchHistory() {
 // 增加清除搜索历史功能
 function clearSearchHistory() {
     try {
-        localStorage.removeItem(SEARCH_HISTORY_KEY);
+        siteStorage.removeItem(SEARCH_HISTORY_KEY);
         renderSearchHistory();
         showToast('搜索历史已清除', 'success');
     } catch (e) {
@@ -296,13 +269,7 @@ function formatTimestamp(timestamp) {
 
 // 获取观看历史记录
 function getViewingHistory() {
-    try {
-        const data = localStorage.getItem('viewingHistory');
-        return data ? JSON.parse(data) : [];
-    } catch (e) {
-        console.error('获取观看历史失败:', e);
-        return [];
-    }
+    return playbackState.readHistory();
 }
 
 // 加载观看历史并渲染
@@ -326,8 +293,9 @@ function loadViewingHistory() {
             escapeHtml(item.sourceName) :
             '未知来源';
             
-        const episodeText = item.episodeIndex !== undefined ? 
-            `第${item.episodeIndex + 1}集` : '';
+        const number = Number.isSafeInteger(item.episodeNumber) && item.episodeNumber > 0
+            ? item.episodeNumber : item.episodeIndex + 1;
+        const episodeText = `第${number}集`;
         
         // 格式化进度信息
         let progressHtml = '';
@@ -372,7 +340,7 @@ function loadViewingHistory() {
     
     historyList.querySelectorAll('[data-history-index]').forEach(row => {
         const item = history[Number(row.dataset.historyIndex)];
-        const resume = () => playFromHistory(item.url, item.title, item.episodeIndex || 0, item.playbackPosition || 0);
+        const resume = () => playFromHistory(item.url, item.title, item.episodeIndex || 0, item.playbackPosition || 0, item.sourceName);
         row.addEventListener('click', resume);
         row.addEventListener('keydown', event => {
             if (event.target === row && (event.key === 'Enter' || event.key === ' ')) {
@@ -415,7 +383,7 @@ function deleteHistoryItem(encodedUrl) {
         const newHistory = history.filter(item => item.url !== url);
         
         // 保存回localStorage
-        localStorage.setItem('viewingHistory', JSON.stringify(newHistory));
+        playbackState.writeHistory(newHistory, history);
         
         // 重新加载历史记录显示
         loadViewingHistory();
@@ -429,7 +397,7 @@ function deleteHistoryItem(encodedUrl) {
 }
 
 // 从历史记录播放
-function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
+function playFromHistory(url, title, episodeIndex, playbackPosition = 0, sourceName = '') {
     try {
         const savedUrl = new URL(url, window.location.href);
         if (!['http:', 'https:'].includes(savedUrl.protocol)) throw new Error('无效的视频链接');
@@ -439,6 +407,7 @@ function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
             (savedUrl.pathname === playerUrl.pathname || savedUrl.pathname === new URL('player', playerUrl).pathname);
         const target = isPlayerUrl ? savedUrl : playerUrl;
         if (!isPlayerUrl) target.searchParams.set('url', savedUrl.href);
+        if (sourceName && !target.searchParams.has('source')) target.searchParams.set('source', sourceName);
         target.searchParams.set('title', title || '未知视频');
         target.searchParams.set('index', Math.max(0, Math.floor(Number(episodeIndex) || 0)));
         // set 覆盖旧参数，避免多次续播后携带重复的 position 并恢复到旧位置。
@@ -453,61 +422,10 @@ function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
     }
 }
 
-// 添加观看历史 - 确保每个视频标题只有一条记录
-function addToViewingHistory(videoInfo) {
-    try {
-        const history = getViewingHistory();
-        
-        // 检查是否已经存在相同标题的记录（同一视频的不同集数）
-        const existingIndex = history.findIndex(item => item.title === videoInfo.title);
-        if (existingIndex !== -1) {
-            // 存在则更新现有记录的集数和时间戳
-            const existingItem = history[existingIndex];
-            existingItem.episodeIndex = videoInfo.episodeIndex;
-            existingItem.timestamp = Date.now();
-            
-            // 确保来源信息保留
-            if (videoInfo.sourceName && !existingItem.sourceName) {
-                existingItem.sourceName = videoInfo.sourceName;
-            }
-            
-            // 更新播放进度信息，仅当新进度有效且大于10秒时
-            if (videoInfo.playbackPosition && videoInfo.playbackPosition > 10) {
-                existingItem.playbackPosition = videoInfo.playbackPosition;
-                existingItem.duration = videoInfo.duration || existingItem.duration;
-            }
-            
-            // 更新URL，确保能够跳转到正确的集数
-            existingItem.url = videoInfo.url;
-            
-            // 移到最前面
-            history.splice(existingIndex, 1);
-            history.unshift(existingItem);
-        } else {
-            // 添加新记录到最前面
-            history.unshift({
-                ...videoInfo,
-                timestamp: Date.now()
-            });
-        }
-        
-        // 限制历史记录数量为50条
-        const maxHistoryItems = 50;
-        if (history.length > maxHistoryItems) {
-            history.splice(maxHistoryItems);
-        }
-        
-        // 保存到本地存储
-        localStorage.setItem('viewingHistory', JSON.stringify(history));
-    } catch (e) {
-        console.error('保存观看历史失败:', e);
-    }
-}
-
 // 清空观看历史
 function clearViewingHistory() {
     try {
-        localStorage.removeItem('viewingHistory');
+        playbackState.writeHistory(null, getViewingHistory());
         loadViewingHistory(); // 重新加载空的历史记录
         showToast('观看历史已清空', 'success');
     } catch (e) {

@@ -21,11 +21,11 @@ function isPasswordVerified() {
             return true;
         }
 
-        const verificationData = JSON.parse(localStorage.getItem(PASSWORD_CONFIG.localStorageKey) || '{}');
+        const verificationData = siteStorage.readJSON(PASSWORD_CONFIG.localStorageKey) || {};
         const { verified, timestamp } = verificationData;
         
         // 验证是否已验证且未过期
-        if (verified && timestamp) {
+        if (verified === true && Number.isFinite(timestamp) && timestamp <= Date.now()) {
             const now = Date.now();
             const expiry = timestamp + PASSWORD_CONFIG.verificationTTL;
             return now < expiry;
@@ -52,7 +52,7 @@ function verifyPassword(password) {
             verified: true,
             timestamp: Date.now()
         };
-        localStorage.setItem(PASSWORD_CONFIG.localStorageKey, JSON.stringify(verificationData));
+        siteStorage.setItem(PASSWORD_CONFIG.localStorageKey, JSON.stringify(verificationData));
     }
     
     return isValid;

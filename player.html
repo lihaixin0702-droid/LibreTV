@@ -20,9 +20,40 @@
             max-width: 1200px;
             margin: 0 auto;
         }
+        .line-tools { margin-top:12px; font-size:14px; color:#cad5e5; }
+        .line-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+        #playingSource { overflow-wrap:anywhere; }
+        #resolution { font-variant-numeric:tabular-nums; color:#67e8f9; }
+        .line-tools button { padding:8px 12px; border:1px solid #364354; border-radius:9px; background:#18212f; color:#e6f0fa; }
+        .line-tools button:hover, .line-tools button:focus-visible { border-color:#67e8f9; }
+        .line-tools button:disabled { background:#123443; border-color:#268395; color:#a5f3fc; }
+        #lineToggle { margin-left:auto; }
+        #linePanel { margin-top:10px; padding:12px; background:#101926; border-radius:12px; }
+        #lineList { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:8px; margin-top:10px; }
+        #lineList button { text-align:left; }
+        #lineList span, #lineHint { display:block; font-size:12px; color:#9fb1c5; }
+        #lineList small { display:block; color:#86efce; font-size:12px; }
+        #lineList .sample-warning { color:#fbc58f; }
+        #linePanel p { flex:1; font-size:12px; color:#a7bbcf; }
+        .line-tools [hidden] { display:none; }
+        @media (max-width:520px) {
+            .line-tools { font-size:12px; }
+            .line-tools button { padding:8px; }
+            #lineList { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        }
         #player {
             width: 100%;
             height: 60vh; /* 视频播放器高度 */
+        }
+        @media (max-width:600px) and (orientation:portrait) {
+            #player:not(:fullscreen):not(.dplayer-fulled):not(.dplayer-fulled-web) {
+                height: auto;
+                aspect-ratio: var(--video-ratio, 16 / 9);
+                min-height: 200px;
+                max-height: 60vh;
+            }
+            #episodeInfo { text-align:center; font-size:13px; }
+            #prevButton, #nextButton { padding-inline:8px; white-space:nowrap; font-size:14px; }
         }
         .loading-container {
             position: absolute;
@@ -175,6 +206,22 @@
             </div>
         </div>
 
+        <div class="player-container line-tools">
+            <div class="line-bar">
+                <span id="playingSource"></span>
+                <span id="resolution"></span>
+                <button type="button" id="lineToggle" aria-controls="linePanel" aria-expanded="false" hidden>切换线路</button>
+            </div>
+            <span id="lineHint" role="status"></span>
+            <section id="linePanel" aria-label="同集线路" hidden>
+                <div class="line-bar">
+                    <p>使用当前网络测首帧。高清优选会排除抽查有广告的源，同等画质选起播快的线路。其他线路也可能含广告。</p>
+                    <button type="button" id="measureLines">测速</button>
+                </div>
+                <div id="lineList"></div>
+            </section>
+        </div>
+
         <!-- 集数导航 -->
         <div class="player-container">
             <div class="flex justify-between items-center my-4">
@@ -182,11 +229,11 @@
                     <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
                     </svg>
-                    上一集
+                    <span id="prevLabel">上一集</span>
                 </button>
                 <span class="text-gray-400" id="episodeInfo">加载中...</span>
                 <button onclick="playNextEpisode()" id="nextButton" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors">
-                    下一集
+                    <span id="nextLabel">下一集</span>
                     <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
                     </svg>
@@ -233,6 +280,10 @@
     <script src="https://s4.zstatic.net/ajax/libs/hls.js/1.5.6/hls.min.js" integrity="sha256-X1GmLMzVcTBRiGjEau+gxGpjRK96atNczcLBg5w6hKA=" crossorigin="anonymous"></script>
     <script src="https://s4.zstatic.net/ajax/libs/dplayer/1.26.0/DPlayer.min.js" integrity="sha256-OJg03lDZP0NAcl3waC9OT5jEa8XZ8SM2n081Ik953o4=" crossorigin="anonymous"></script>
     <script src="js/config.js"></script>
+    <script src="js/storage.js"></script>
+    <script src="js/sources.js"></script>
+    <script src="js/lines.js"></script>
+    <script src="js/playback-state.js"></script>
     <script src="js/playback-recovery.js"></script>
     <script>
         // 全局变量
@@ -248,60 +299,54 @@
         let videoHasEnded = false; // 跟踪视频是否已经自然结束
         let userClickedPosition = null; // 记录用户点击的位置
         let shortcutHintTimeout = null; // 用于控制快捷键提示显示时间
-        let progressSaveInterval = null; // 定期保存进度的计时器
+        let playlistId = null;
+        let sourceName = '';
+        let pendingResume = 0;
+        let episodeReady = false;
+        let episodeLabels = [];
+        let linePicker = null;
 
-        // 页面加载
+        function playbackEntry() {
+            return {
+                id: playlistId, title: currentVideoTitle, sourceName,
+                index: currentEpisodeIndex, url: window.location.href,
+                number: episodeNumber(episodeLabels[currentEpisodeIndex])
+            };
+        }
+
         document.addEventListener('DOMContentLoaded', function() {
-            // 解析URL参数
-            const urlParams = new URLSearchParams(window.location.search);
-            const videoUrl = urlParams.get('url');
-            const title = urlParams.get('title');
-            const index = parseInt(urlParams.get('index') || '0');
+            const params = new URLSearchParams(window.location.search);
+            const videoUrl = params.get('url');
+            const index = Number(params.get('index'));
+            currentVideoTitle = params.get('title') || '未知视频';
+            currentEpisodeIndex = Number.isSafeInteger(index) && index >= 0 ? index : 0;
+            playlistId = params.get('list');
+            sourceName = params.get('source') || '';
+            const snapshot = playbackState.restore({...playbackEntry(), url: videoUrl});
+            currentEpisodes = snapshot.episodes;
+            episodeLabels = Array.isArray(snapshot.labels) ? snapshot.labels : [];
+            episodesReversed = params.has('reverse') ? params.get('reverse') === '1'
+                : playlistId === null && currentEpisodes.length > 0 && siteStorage.getItem('episodesReversed') === 'true';
 
-            // 从localStorage获取数据
-            currentVideoTitle = title || localStorage.getItem('currentVideoTitle') || '未知视频';
-            currentEpisodeIndex = index;
-            
-            // 设置自动连播开关状态
-            autoplayEnabled = localStorage.getItem('autoplayEnabled') !== 'false'; // 默认为true
-            document.getElementById('autoplayToggle').checked = autoplayEnabled;
-            
-            // 监听自动连播开关变化
-            document.getElementById('autoplayToggle').addEventListener('change', function(e) {
+            autoplayEnabled = siteStorage.readBoolean('autoplayEnabled', true);
+            const autoplay = document.getElementById('autoplayToggle');
+            autoplay.checked = autoplayEnabled;
+            autoplay.addEventListener('change', function(e) {
                 autoplayEnabled = e.target.checked;
-                localStorage.setItem('autoplayEnabled', autoplayEnabled);
+                siteStorage.setItem('autoplayEnabled', autoplayEnabled);
             });
-            
-            try {
-                currentEpisodes = JSON.parse(localStorage.getItem('currentEpisodes') || '[]');
-                episodesReversed = localStorage.getItem('episodesReversed') === 'true';
-            } catch (e) {
-                console.error('获取集数信息失败:', e);
-                currentEpisodes = [];
-                episodesReversed = false;
-            }
 
             // 设置页面标题
             document.title = currentVideoTitle + ' - LibreTV播放器';
             document.getElementById('videoTitle').textContent = currentVideoTitle;
             
             // 初始化播放器
-            if (videoUrl) {
-                initPlayer(videoUrl);
-                
-                // 尝试从URL参数中恢复播放位置
-                const position = urlParams.get('position');
-                if (position) {
-                    setTimeout(() => {
-                        if (dp && dp.video) {
-                            const positionNum = parseInt(position);
-                            if (!isNaN(positionNum) && positionNum > 0) {
-                                dp.seek(positionNum);
-                                showPositionRestoreHint(positionNum);
-                            }
-                        }
-                    }, 1500);
-                }
+            if (isHttpUrl(videoUrl)) {
+                const position = Number(history.state?.position ?? params.get('position'));
+                if (Number.isFinite(position) && position > 0) pendingResume = position;
+                linePicker = createLinePicker({...snapshot, sourceName}, switchLine,
+                    () => playbackState.update(playbackEntry(), 'order'));
+                initPlayer(linePicker.start(currentEpisodeIndex, videoUrl));
             } else {
                 showError('无效的视频链接');
             }
@@ -326,35 +371,19 @@
             // 添加键盘快捷键事件监听
             document.addEventListener('keydown', handleKeyboardShortcuts);
 
-            // 添加页面离开事件监听，保存播放位置
-            window.addEventListener('beforeunload', saveCurrentProgress);
-
-            // 新增：页面隐藏（切后台/切标签）时也保存
+            window.addEventListener('pagehide', saveCurrentProgress);
             document.addEventListener('visibilitychange', function() {
-                if (document.visibilityState === 'hidden') {
-                    saveCurrentProgress();
-                }
+                if (document.visibilityState === 'hidden') saveCurrentProgress();
             });
 
-            // 新增：视频暂停时也保存
-            // 需确保 dp.video 已初始化
-            const waitForVideo = setInterval(() => {
-                if (dp && dp.video) {
-                    dp.video.addEventListener('pause', saveCurrentProgress);
-
-                    // 新增：播放进度变化时节流保存
-                    let lastSave = 0;
-                    dp.video.addEventListener('timeupdate', function() {
-                        const now = Date.now();
-                        if (now - lastSave > 5000) { // 每5秒最多保存一次
-                            saveCurrentProgress();
-                            lastSave = now;
-                        }
-                    });
-
-                    clearInterval(waitForVideo);
-                }
-            }, 200);
+            window.addEventListener('popstate', () => {
+                const params = new URLSearchParams(location.search);
+                const index = Number(params.get('index'));
+                if (params.get('list') !== playlistId || currentEpisodes[index] !== params.get('url')) return;
+                episodesReversed = params.get('reverse') === '1';
+                playEpisode(index, false);
+                updateOrderButton();
+            });
         });
 
         // 处理键盘快捷键
@@ -410,6 +439,34 @@
             }, 2000);
         }
 
+        // DPlayer 会直接读取 localStorage。存储被禁用时，使用原生控件和同一套 HLS 恢复逻辑。
+        function createPlayer(options) {
+            const volume = siteStorage.getItem('dplayer-volume');
+            const validVolume = volume !== null && volume.trim() && Number.isFinite(Number(volume)) &&
+                Number(volume) >= 0 && Number(volume) <= 1;
+            // 旧用户的偏好可能都有效，但存储已满；先确认 DPlayer 后续写音量也可用。
+            siteStorage.setItem('dplayer-volume', validVolume ? volume : '0.7');
+            if (!siteStorage.temporary) return new DPlayer(options);
+
+            const video = document.createElement('video');
+            video.controls = true;
+            video.preload = options.preload || 'auto';
+            video.style.cssText = 'width:100%;height:100%;background:black';
+            options.container.replaceChildren(video);
+            const player = {
+                video,
+                on: (event, callback) => video.addEventListener(event, callback),
+                play: () => video.play(),
+                seek: time => { video.currentTime = time; },
+                notice: message => { video.title = message; },
+                switchVideo: ({url}) => options.video.customType.hls(video, player, url),
+                destroy: () => { video.pause(); video.remove(); }
+            };
+            player.switchVideo(options.video);
+            playbackRecovery.play();
+            return player;
+        }
+
         // 初始化播放器
         function initPlayer(videoUrl) {
             if (!videoUrl) return;
@@ -449,7 +506,7 @@
             };
             
             // 创建DPlayer实例
-            dp = new DPlayer({
+            dp = createPlayer({
                 container: document.getElementById('player'),
                 autoplay: true,
                 theme: '#00ccff',
@@ -480,9 +537,9 @@
                     type: 'hls',
                     pic: 'https://img.picgo.net/2025/04/12/image362e7d38b4af4a74.png', // 设置视频封面图
                     customType: {
-                        hls: function(video, player) {
+                        hls: function(video, player, fallbackUrl) {
                             if (playbackRecovery) playbackRecovery.destroy();
-                            const sourceUrl = video.src || videoUrl;
+                            let sourceUrl = fallbackUrl || video.src || videoUrl;
                             const nativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
                             video.setAttribute('playsinline', '');
                             video.setAttribute('webkit-playsinline', '');
@@ -493,6 +550,7 @@
                             };
                             let recovery;
                             const loadVideo = position => {
+                                if (recovery.attempts > 0) sourceUrl = linePicker?.retry() || sourceUrl;
                                 if (currentHls) currentHls.destroy();
                                 currentHls = null;
                                 if (nativeHls) {
@@ -555,18 +613,38 @@
                 }
             });
             
+            dp.video.addEventListener('loadeddata', () => linePicker?.ready(dp.video));
+            dp.video.addEventListener('resize', () => linePicker?.ready(dp.video));
             dp.on('loadedmetadata', function() {
                 document.getElementById('loading').style.display = 'none';
+                const {videoWidth, videoHeight} = dp.video;
+                if (videoWidth && videoHeight) {
+                    document.getElementById('player').style.setProperty('--video-ratio', videoWidth / videoHeight);
+                }
                 videoHasEnded = false; // 视频加载时重置结束标志
                 
                 // 视频加载完成后重新设置进度条点击监听
                 setupProgressBarPreciseClicks();
                 
-                // 视频加载成功后，在稍微延迟后将其添加到观看历史
-                setTimeout(saveToHistory, 3000);
-                
-                // 启动定期保存播放进度
-                startProgressSaveInterval();
+                if (!episodeReady) {
+                    episodeReady = true;
+                    if (pendingResume > 0) {
+                        const position = pendingResume;
+                        pendingResume = 0;
+                        dp.seek(position);
+                        showPositionRestoreHint(position);
+                    }
+                    if (playlistId === null) playbackState.update(playbackEntry(), 'start');
+                }
+            });
+
+            let lastSave = 0;
+            dp.on('pause', saveCurrentProgress);
+            dp.on('timeupdate', () => {
+                if (Date.now() - lastSave > 5000) {
+                    saveCurrentProgress();
+                    lastSave = Date.now();
+                }
             });
 
             // 添加seeking和seeked事件监听器，以检测用户是否在拖动进度条
@@ -615,11 +693,12 @@
             dp.on('ended', function() {
                 videoHasEnded = true; // 标记视频已自然结束
                 
-                // 视频已播放完，清除播放进度记录
-                clearVideoProgress();
-                
+                playbackState.update(playbackEntry(), 'progress', 0, 0);
+                history.replaceState({position: 0}, '');
+
                 // 如果启用了自动连播，并且有下一集可播放，则自动播放下一集
-                if (autoplayEnabled && currentEpisodeIndex < currentEpisodes.length - 1) {
+                if (autoplayEnabled && currentEpisodeIndex < currentEpisodes.length - 1 &&
+                    adjacentEpisode(episodeLabels, currentEpisodeIndex)) {
                     console.log('视频播放结束，自动播放下一集');
                     // 稍长延迟以确保所有事件处理完成
                     setTimeout(() => {
@@ -636,7 +715,7 @@
             
             // 添加事件监听以检测近视频末尾的点击拖动
             dp.on('timeupdate', function() {
-                if (dp.video && dp.duration > 0) {
+                if (dp.video && dp.video.duration > 0) {
                     // 如果视频接近结尾但不是自然播放到结尾，重置自然结束标志
                     if (isUserSeeking && dp.video.currentTime > dp.video.duration * 0.95) {
                         videoHasEnded = false;
@@ -675,7 +754,10 @@
         // 更新集数信息
         function updateEpisodeInfo() {
             if (currentEpisodes.length > 0) {
-                document.getElementById('episodeInfo').textContent = `第 ${currentEpisodeIndex + 1}/${currentEpisodes.length} 集`;
+                const number = episodeNumber(episodeLabels[currentEpisodeIndex]) || currentEpisodeIndex + 1;
+                const sparse = episodeLabels.some((label, i) => (episodeNumber(label) || i + 1) !== i + 1);
+                document.getElementById('episodeInfo').textContent = sparse
+                    ? `第 ${number} 集 · 收录 ${currentEpisodes.length} 集` : `第 ${number}/${currentEpisodes.length} 集`;
             } else {
                 document.getElementById('episodeInfo').textContent = '无集数信息';
             }
@@ -685,9 +767,14 @@
         function updateButtonStates() {
             const prevButton = document.getElementById('prevButton');
             const nextButton = document.getElementById('nextButton');
+            const index = currentEpisodeIndex;
+            document.getElementById('prevLabel').textContent = adjacentEpisode(episodeLabels, index - 1)
+                ? '上一集' : '第' + episodeNumber(episodeLabels[index - 1]) + '集';
+            document.getElementById('nextLabel').textContent = adjacentEpisode(episodeLabels, index)
+                ? '下一集' : '第' + episodeNumber(episodeLabels[index + 1]) + '集';
             
             // 处理上一集按钮
-            if (currentEpisodeIndex > 0) {
+            if (currentEpisodes.length && currentEpisodeIndex > 0) {
                 prevButton.classList.remove('bg-gray-700', 'cursor-not-allowed');
                 prevButton.classList.add('bg-[#222]', 'hover:bg-[#333]');
                 prevButton.removeAttribute('disabled');
@@ -731,7 +818,7 @@
                     <button id="episode-${realIndex}" 
                             onclick="playEpisode(${realIndex})" 
                             class="px-4 py-2 ${isActive ? 'episode-active' : 'bg-[#222] hover:bg-[#333]'} border ${isActive ? 'border-blue-500' : 'border-[#333]'} rounded-lg transition-colors text-center episode-btn">
-                        第${realIndex + 1}集
+                        第${episodeNumber(episodeLabels[realIndex]) || realIndex + 1}集
                     </button>
                 `;
             });
@@ -739,21 +826,25 @@
             episodesList.innerHTML = html;
         }
 
+        function switchLine(url) {
+            saveCurrentProgress();
+            pendingResume = dp?.video?.currentTime || pendingResume || history.state?.position || 0;
+            episodeReady = false;
+            userClickedPosition = null;
+            videoHasEnded = false;
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('loading').style.display = 'flex';
+            initPlayer(url);
+        }
+
         // 播放指定集数
-        function playEpisode(index) {
-            if (index < 0 || index >= currentEpisodes.length) return;
-            
-            // 保存当前播放进度（如果正在播放）
-            if (dp && dp.video && !dp.video.paused && !videoHasEnded) {
-                saveCurrentProgress();
-            }
-            
-            // 清除进度保存计时器
-            if (progressSaveInterval) {
-                clearInterval(progressSaveInterval);
-                progressSaveInterval = null;
-            }
-            
+        function playEpisode(index, push = true) {
+            if (!Number.isSafeInteger(index) || index < 0 || index >= currentEpisodes.length) return;
+            if (push) saveCurrentProgress();
+            episodeReady = false;
+            pendingResume = push ? 0 : (history.state?.position || 0);
+            userClickedPosition = null;
+
             // 首先隐藏之前可能显示的错误
             document.getElementById('error').style.display = 'none';
             // 显示加载指示器
@@ -764,27 +855,24 @@
             `;
             
             const url = currentEpisodes[index];
+            const mediaUrl = linePicker?.start(index, url) || url;
             currentEpisodeIndex = index;
             videoHasEnded = false; // 重置视频结束标志
             
-            // 获取当前URL参数，保留source参数
-            const urlParams = new URLSearchParams(window.location.search);
-            const sourceName = urlParams.get('source') || '';
-            
-            // 更新URL，不刷新页面，保留source参数
-            const newUrl = new URL(window.location.href);
-            newUrl.searchParams.set('index', index);
-            newUrl.searchParams.set('url', url);
-            if (sourceName) {
-                newUrl.searchParams.set('source', sourceName);
+            if (push) {
+                const newUrl = new URL(window.location.href);
+                newUrl.searchParams.set('index', index);
+                newUrl.searchParams.set('url', url);
+                newUrl.searchParams.delete('position');
+                window.history.pushState({}, '', newUrl);
             }
-            window.history.pushState({}, '', newUrl);
-            
+            playbackState.update(playbackEntry(), 'switch');
+
             // 更新播放器
             if (dp) {
                 try {
                     dp.switchVideo({
-                        url: url,
+                        url: mediaUrl,
                         type: 'hls'
                     });
                     
@@ -799,27 +887,21 @@
                 } catch (e) {
                     console.error('切换视频出错，尝试重新初始化:', e);
                     // 如果出错，重新初始化播放器
-                    initPlayer(url);
+                    initPlayer(mediaUrl);
                 }
             } else {
-                initPlayer(url);
+                initPlayer(mediaUrl);
             }
             
             // 更新UI
             updateEpisodeInfo();
             updateButtonStates();
             renderEpisodes();
-
-            // 重置用户点击位置记录
-            userClickedPosition = null;
-            
-            // 三秒后保存到历史记录
-            setTimeout(() => saveToHistory(), 3000);
         }
 
         // 播放上一集
         function playPreviousEpisode() {
-            if (currentEpisodeIndex > 0) {
+            if (currentEpisodes.length && currentEpisodeIndex > 0) {
                 playEpisode(currentEpisodeIndex - 1);
             }
         }
@@ -835,9 +917,11 @@
         function toggleEpisodeOrder() {
             episodesReversed = !episodesReversed;
             
-            // 保存到localStorage
-            localStorage.setItem('episodesReversed', episodesReversed);
-            
+            const pageUrl = new URL(window.location.href);
+            pageUrl.searchParams.set('reverse', episodesReversed ? '1' : '0');
+            history.replaceState(history.state, '', pageUrl);
+            playbackState.update(playbackEntry(), 'order');
+
             // 重新渲染集数列表
             renderEpisodes();
             
@@ -932,73 +1016,6 @@
             dp.seek(clickTime);
         }
         
-        // 在播放器初始化后添加视频到历史记录
-        function saveToHistory() {
-            // 尝试从URL中获取参数
-            const urlParams = new URLSearchParams(window.location.search);
-            const sourceName = urlParams.get('source') || '';
-
-            // 获取当前播放进度
-            let currentPosition = 0;
-            let videoDuration = 0;
-            
-            if (dp && dp.video) {
-                currentPosition = dp.video.currentTime;
-                videoDuration = dp.video.duration;
-            }
-
-            // 构建要保存的视频信息对象
-            const videoInfo = {
-                title: currentVideoTitle,
-                // 创建基础URL，使用标题作为唯一标识符
-                url: `player.html?title=${encodeURIComponent(currentVideoTitle)}&source=${encodeURIComponent(sourceName)}`,
-                episodeIndex: currentEpisodeIndex,
-                sourceName: sourceName,
-                timestamp: Date.now(),
-                // 添加播放进度信息
-                playbackPosition: currentPosition > 10 ? currentPosition : 0,
-                duration: videoDuration
-            };
-            
-            // 如果外部定义了addToViewingHistory函数，则调用它
-            if (typeof addToViewingHistory === 'function') {
-                addToViewingHistory(videoInfo);
-            } else {
-                // 否则直接使用本地实现
-                try {
-                    const history = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
-                    
-                    // 检查是否已经存在相同标题的记录（同一视频的不同集数）
-                    const existingIndex = history.findIndex(item => item.title === videoInfo.title);
-                    if (existingIndex !== -1) {
-                        // 存在则更新现有记录的集数、时间戳和URL
-                        history[existingIndex].episodeIndex = currentEpisodeIndex;
-                        history[existingIndex].timestamp = Date.now();
-                        // 更新播放进度信息
-                        history[existingIndex].playbackPosition = currentPosition > 10 ? currentPosition : history[existingIndex].playbackPosition;
-                        history[existingIndex].duration = videoDuration || history[existingIndex].duration;
-                        // 同时更新URL以保存当前的集数状态
-                        history[existingIndex].url = window.location.href;
-                        
-                        // 移到最前面
-                        const updatedItem = history.splice(existingIndex, 1)[0];
-                        history.unshift(updatedItem);
-                    } else {
-                        // 添加新记录到最前面，但保存完整URL以便能直接打开到正确的集数
-                        videoInfo.url = window.location.href;
-                        history.unshift(videoInfo);
-                    }
-                    
-                    // 限制历史记录数量为50条
-                    if (history.length > 50) history.splice(50);
-                    
-                    localStorage.setItem('viewingHistory', JSON.stringify(history));
-                } catch (e) {
-                    console.error('保存观看历史失败:', e);
-                }
-            }
-        }
-
         // 显示恢复位置提示
         function showPositionRestoreHint(position) {
             if (!position || position < 10) return;
@@ -1038,79 +1055,13 @@
             return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
         }
         
-        // 开始定期保存播放进度
-        function startProgressSaveInterval() {
-            // 清除可能存在的旧计时器
-            if (progressSaveInterval) {
-                clearInterval(progressSaveInterval);
-            }
-            
-            // 每30秒保存一次播放进度
-            progressSaveInterval = setInterval(saveCurrentProgress, 30000);
-        }
-        
-        // 保存当前播放进度
+        // 当前浏览器历史项保存本标签页的进度，观看历史只更新对应的片源和剧集。
         function saveCurrentProgress() {
-            if (!dp || !dp.video) return;
-            const currentTime = dp.video.currentTime;
-            const duration = dp.video.duration;
-            if (!duration || currentTime < 1) return;
-
-            // 在localStorage中保存进度
-            const progressKey = `videoProgress_${getVideoId()}`;
-            const progressData = {
-                position: currentTime,
-                duration: duration,
-                timestamp: Date.now()
-            };
-            try {
-                localStorage.setItem(progressKey, JSON.stringify(progressData));
-                // --- 新增：同步更新 viewingHistory 中的进度 ---
-                try {
-                    const historyRaw = localStorage.getItem('viewingHistory');
-                    if (historyRaw) {
-                        const history = JSON.parse(historyRaw);
-                        // 用 title + 集数索引唯一标识
-                        const idx = history.findIndex(item =>
-                            item.title === currentVideoTitle &&
-                            (item.episodeIndex === undefined || item.episodeIndex === currentEpisodeIndex)
-                        );
-                        if (idx !== -1) {
-                            // 只在进度有明显变化时才更新，减少写入
-                            if (
-                                Math.abs((history[idx].playbackPosition || 0) - currentTime) > 2 ||
-                                Math.abs((history[idx].duration || 0) - duration) > 2
-                            ) {
-                                history[idx].playbackPosition = currentTime;
-                                history[idx].duration = duration;
-                                history[idx].timestamp = Date.now();
-                                localStorage.setItem('viewingHistory', JSON.stringify(history));
-                            }
-                        }
-                    }
-                } catch (e) {
-                    // 忽略 viewingHistory 更新错误
-                }
-            } catch (e) {
-                console.error('保存播放进度失败', e);
-            }
-        }
-        
-        // 清除视频进度记录
-        function clearVideoProgress() {
-            const progressKey = `videoProgress_${getVideoId()}`;
-            try {
-                localStorage.removeItem(progressKey);
-                console.log('已清除播放进度记录');
-            } catch (e) {
-                console.error('清除播放进度记录失败', e);
-            }
-        }
-        
-        // 获取视频唯一标识
-        function getVideoId() {
-            // 使用视频标题和集数索引作为唯一标识
-            return `${encodeURIComponent(currentVideoTitle)}_${currentEpisodeIndex}`;
+            if (!episodeReady || videoHasEnded || !dp?.video) return;
+            const { currentTime, duration } = dp.video;
+            if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime) || currentTime < 1) return;
+            history.replaceState({position: currentTime}, '');
+            playbackState.update(playbackEntry(), 'progress', currentTime, duration);
         }
     </script>
 </body>

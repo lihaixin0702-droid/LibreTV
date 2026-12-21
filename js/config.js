@@ -23,27 +23,45 @@ const SITE_CONFIG = {
 const API_SITES = {
     mdzy: {
         api: 'https://www.mdzyapi.com',
+        mirror: 'https://caiji.moduapi.cc',
         name: '魔都资源',
+        sampledAds: '视频插播',
     },
     ruyi: {
         api: 'https://cj.rycjapi.com',
+        mirror: 'https://bycj.rytvapi.com',
         name: '如意资源',
     },
     hongniu: {
         api: 'https://www.hongniuzy2.com',
+        mirror: 'https://www.hongniuzy3.com',
         name: '红牛资源',
+        sampledAds: '片头文字广告',
     },
     jinying: {
         api: 'https://jyzyapi.com',
+        mirror: 'https://jinyingzy.com',
         name: '金鹰资源',
+        sampledAds: '片头文字广告',
     },
     zy360new: {
         api: 'https://360zyzz.com',
+        mirror: 'https://360zy.com',
+        mediaMirror: true,
         name: '360资源',
+        sampledAds: '视频插播',
     },
     dzzy: {
         api: 'https://cdn.dzzyapi.com',
         name: '大众资源',
+        sampledAds: '片头文字广告',
+    },
+    hgHD: {
+        api: 'https://hong.hgyx.vip',
+        name: 'HG 高清',
+        sampledAds: '视频插播',
+        optional: true,
+        mediaHost: 'hd.lz-cdn18.com'
     },
     ckzy: {
         api: 'https://www.ckzy1.com',
@@ -88,6 +106,12 @@ const API_SITES = {
     }
     // 您可以按需添加更多源
 };
+
+// 只按已抽查的内置源记录筛选。未标注不等于全程无广告。
+function skipSampledSource(code, mode) {
+    const ads = API_SITES[code]?.sampledAds;
+    return Boolean(ads && (mode === 'strict' || (mode === 'breaks' && ads === '视频插播')));
+}
 
 // 添加聚合搜索的配置选项
 const AGGREGATED_SEARCH_CONFIG = {
