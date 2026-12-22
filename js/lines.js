@@ -54,7 +54,7 @@ function measureLine(url, signal) {
             width: video.videoWidth, height: video.videoHeight, ms: Math.round(performance.now() - started)
         } : null);
         try {
-            if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            if (useNativeHls(video, url)) {
                 video.src = url;
             } else if (window.Hls?.isSupported()) {
                 hls = new Hls({maxBufferLength: 2, maxMaxBufferLength: 4, startLevel: -1});

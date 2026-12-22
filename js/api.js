@@ -23,8 +23,7 @@ async function handleApiRequest(url) {
             const timeoutId = setTimeout(() => controller.abort(), 10000);
             try {
                 const api = customApi ? {api: customApi} : API_SITES[source];
-                const {data} = await fetchCatalog(api, API_CONFIG.search.path + encodeURIComponent(searchQuery),
-                    API_CONFIG.search.headers, controller.signal);
+                const data = await searchCatalog(api, searchQuery, controller.signal);
                 const list = data.list.filter(item => item && (!api.mediaHost || parsePlaylist(item, api).length));
                 for (const item of list) {
                     item.source_name = source === 'custom' ? '自定义源' : api.name;

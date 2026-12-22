@@ -105,7 +105,8 @@
                         <option value="strict">同时避开插播和片头文字广告</option>
                     </select>
                 </label>
-                <p id="adSourceNote" class="text-xs text-gray-400 mt-1 mb-2">魔都、360、HG 抽查有插播，红牛、金鹰、大众有片头文字广告。仅按抽查记录筛选，不能保证全程无广告。自定义源不受影响。</p>
+                <p id="adSourceNote" class="text-xs text-gray-400 mt-1 mb-2">魔都、360、HG、闪电抽查有插播，红牛、金鹰、大众有片头文字广告。仅按抽查记录筛选，不能保证全程无广告。自定义源不受影响。</p>
+                <p id="lightningNote" class="text-xs text-amber-300 mb-2" hidden></p>
                 <p id="searchSourceCount" role="status" class="text-xs text-cyan-300 mb-2" hidden></p>
                 <div class="text-xs text-gray-500 flex justify-between items-center">
                     <span>已选API数量：<span id="selectedApiCount" class="text-white">0</span></span>
@@ -199,6 +200,17 @@
                         </button>
                     </div>
                     
+                    <div id="lightningTools" class="mt-3 text-sm" hidden>
+                        <button type="button" class="text-cyan-300 hover:underline" onclick="search(1)">浏览闪电资源</button>
+                        <span class="ml-2 text-xs text-gray-400">搜索仅匹配闪电近期更新</span>
+                        <div id="lightningPager" class="mt-3" hidden>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <select id="lightningCategory" aria-label="闪电资源分类" onchange="search(1)" class="rounded bg-[#222] p-2"></select>
+                                <button id="lightningPrev" type="button" class="rounded bg-[#222] p-2 disabled:opacity-40">上一页</button>
+                                <button id="lightningNext" type="button" class="rounded bg-[#222] p-2 disabled:opacity-40">下一页</button>
+                            </div>
+                        </div>
+                    </div>
                     <!-- 添加最近搜索记录部分 -->
                     <div id="recentSearches" class="mt-4 flex flex-wrap gap-2" aria-label="最近搜索记录">
                         <!-- 这里会动态插入最近的搜索记录 -->

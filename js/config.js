@@ -63,6 +63,21 @@ const API_SITES = {
         optional: true,
         mediaHost: 'hd.lz-cdn18.com'
     },
+    sdzy: {
+        api: 'https://sdzyapi.com',
+        name: '闪电资源',
+        sampledAds: '视频插播',
+        optional: true,
+        mediaHost: /^v\d+\.qqqrst\.com$/,
+        // 闪电不支持 wd 查询。仅从这些分类中浏览和匹配近期更新。
+        categories: {
+            13: '国产剧', 14: '欧美剧', 15: '韩剧', 16: '日剧', 17: '港剧', 18: '台剧',
+            19: '泰剧', 23: '海外剧', 6: '动作片', 7: '喜剧片', 8: '爱情片', 9: '科幻片',
+            10: '恐怖片', 11: '剧情片', 12: '战争片', 20: '纪录片', 39: '动画片',
+            29: '国产动漫', 30: '日韩动漫', 31: '欧美动漫', 25: '大陆综艺', 26: '日韩综艺',
+            27: '港台综艺', 28: '欧美综艺'
+        }
+    },
     ckzy: {
         api: 'https://www.ckzy1.com',
         name: 'CK资源',

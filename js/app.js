@@ -443,6 +443,17 @@ function searchSources() {
 
 // 更新选中的API数量显示
 function updateSelectedApiCount() {
+    const tools = document.getElementById('lightningTools');
+    if (tools) {
+        const enabled = searchSources().includes('sdzy');
+        tools.hidden = !enabled;
+        const note = document.getElementById('lightningNote');
+        note.hidden = !selectedAPIs.includes('sdzy');
+        note.textContent = enabled
+            ? '闪电有博彩插播。关闭设置后，可在搜索框下方按分类浏览。'
+            : '当前广告筛选已排除闪电资源。';
+        if (!enabled && !document.getElementById('lightningPager').hidden) resetSearchArea();
+    }
     const countEl = document.getElementById('selectedApiCount');
     if (countEl) {
         countEl.textContent = selectedAPIs.length;
@@ -590,6 +601,11 @@ function removeCustomApi(index) {
 
 // 设置事件监听器
 function setupEventListeners() {
+    const category = document.getElementById('lightningCategory');
+    if (category) {
+        for (const [id, name] of Object.entries(API_SITES.sdzy.categories)) category.add(new Option(name, id));
+        category.value = '13';
+    }
     // 回车搜索
     document.getElementById('searchInput').addEventListener('keypress', function(e) {
         if (e.key === 'Enter') {
@@ -627,6 +643,7 @@ function setupEventListeners() {
 // 重置搜索区域
 function resetSearchArea() {
     cancelSearch();
+    document.getElementById('lightningPager').hidden = true;
     document.getElementById('searchStatus').textContent = '';
     // 清理搜索结果
     document.getElementById('results').innerHTML = '';
@@ -716,18 +733,29 @@ function appendSearchResults(items) {
     document.getElementById('results').appendChild(fragment);
 }
 
-async function search() {
+async function search(browsePage = 0) {
+    const browsing = browsePage > 0;
     const query = document.getElementById('searchInput').value.trim();
-    if (!query) {
+    if (!browsing && !query) {
         showToast('请输入搜索内容', 'info');
         return;
     }
-    if (query.length > SECURITY_CONFIG.maxQueryLength) {
+    if (!browsing && query.length > SECURITY_CONFIG.maxQueryLength) {
         showToast(`搜索内容不能超过 ${SECURITY_CONFIG.maxQueryLength} 个字符`, 'info');
         return;
     }
     cancelSearch();
-    const sources = searchSources();
+    const sources = searchSources().filter(id => !browsing || id === 'sdzy');
+    const pager = document.getElementById('lightningPager');
+    pager.hidden = !browsing || !sources.length;
+    const category = Number(document.getElementById('lightningCategory').value);
+    const prev = document.getElementById('lightningPrev');
+    const next = document.getElementById('lightningNext');
+    if (browsing) {
+        prev.disabled = next.disabled = true;
+        prev.onclick = () => search(browsePage - 1);
+        next.onclick = () => search(browsePage + 1);
+    }
     const results = document.getElementById('results');
     const status = document.getElementById('searchStatus');
     results.replaceChildren();
@@ -747,13 +775,19 @@ async function search() {
     activeSearch = state;
     results.setAttribute('aria-busy', 'true');
     const updateStatus = () => {
+        if (browsing) {
+            status.textContent = state.failed.length ? '闪电片单加载失败，请重试或切换分类。'
+                : !state.completed ? '正在加载闪电资源…'
+                : `闪电资源 · ${API_SITES.sdzy.categories[category]} · 第 ${browsePage}/${state.pages} 页 · ${state.count} 条`;
+            return;
+        }
         status.textContent = state.completed < sources.length
             ? `正在搜索 ${state.completed}/${sources.length} 个源，已找到 ${state.count} 条结果`
             : `搜索完成，找到 ${state.count} 条结果` + (state.failed.length ? `；${state.failed.length} 个源暂不可用：${state.failed.join('、')}` : '') +
-                (filtered ? ' · 已应用广告筛选' : '');
+                (filtered ? ' · 已应用广告筛选' : '') + (state.partial ? ' · 闪电部分片单加载失败' : '');
     };
     updateStatus();
-    saveSearchHistory(query);
+    if (!browsing) saveSearchHistory(query);
 
     const banned = ['伦理片','门事件','萝莉少女','制服诱惑','国产传媒','cosplay','黑丝诱惑','无码','日本无码','有码','日本有码','SWAG','网红主播','色情片','同性片','福利视频','福利片'];
     await Promise.all(sources.map(async apiId => {
@@ -767,9 +801,12 @@ async function search() {
             const api = apiId.startsWith('custom_') ? custom : API_SITES[apiId];
             if (!api) throw new Error('无效的API源');
             apiName = api.name;
-            const { data } = await fetchCatalog(custom ? {api: custom.url} : api,
-                API_CONFIG.search.path + encodeURIComponent(query), API_CONFIG.search.headers, controller.signal);
+            const data = browsing
+                ? await lightningPage(category, browsePage, controller.signal)
+                : await searchCatalog(custom ? {api: custom.url} : api, query, controller.signal);
             if (activeSearch !== state) return;
+            if (browsing) state.pages = data.pagecount;
+            if (data.partial) state.partial = true;
 
             const yellowFilterEnabled = siteStorage.getItem('yellowFilterEnabled') === 'true';
             const items = data.list.filter(item => item && item.vod_id != null && (!api.mediaHost || parsePlaylist(item, api).length) && (
@@ -798,6 +835,12 @@ async function search() {
     if (activeSearch !== state) return;
     activeSearch = null;
     results.setAttribute('aria-busy', 'false');
+    if (browsing) {
+        prev.disabled = browsePage <= 1;
+        next.disabled = !state.pages || browsePage >= state.pages;
+        if (!state.count && !state.failed.length) status.textContent += ' · 本页没有可播放条目，请翻页或换分类。';
+        return;
+    }
     if (state.count === 0) {
         const failedAll = state.failed.length === sources.length;
         const emptyTitle = state.failed.length ? '已响应的片源中没有匹配结果' : '没有找到匹配的结果';

@@ -540,7 +540,6 @@
                         hls: function(video, player, fallbackUrl) {
                             if (playbackRecovery) playbackRecovery.destroy();
                             let sourceUrl = fallbackUrl || video.src || videoUrl;
-                            const nativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
                             video.setAttribute('playsinline', '');
                             video.setAttribute('webkit-playsinline', '');
 
@@ -553,7 +552,7 @@
                                 if (recovery.attempts > 0) sourceUrl = linePicker?.retry() || sourceUrl;
                                 if (currentHls) currentHls.destroy();
                                 currentHls = null;
-                                if (nativeHls) {
+                                if (useNativeHls(video, sourceUrl)) {
                                     video.src = sourceUrl;
                                     video.load();
                                 } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {

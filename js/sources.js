@@ -46,6 +46,54 @@ async function fetchCatalog(source, path, headers, signal, detail = false) {
     }
 }
 
+// 闪电只支持分类和按编号取详情。只缓存已成功读取的页面，不在不同搜索间共用进行中的请求。
+const lightningPages = new Map();
+async function lightningPage(type, page, signal) {
+    const source = API_SITES.sdzy;
+    if ((type && !Object.hasOwn(source.categories, type)) || !Number.isSafeInteger(page) || page < 1) {
+        throw new Error('闪电分类或页码无效');
+    }
+    const path = '/api.php/provide/vod/?ac=videolist' + (type ? '&t=' + type : '') + '&pg=' + page;
+    const cached = lightningPages.get(path);
+    if (cached && Date.now() < cached.expires) return cached.data;
+    const {data} = await fetchCatalog(source, path, API_CONFIG.search.headers, signal);
+    const list = data.list.filter(item => item && Object.hasOwn(source.categories, item.type_id) &&
+        (!type || Number(item.type_id) === type) && /^\d+$/.test(item.vod_id) &&
+        typeof item.vod_name === 'string' && parsePlaylist(item, source).length);
+    const result = {list, pagecount: Number(data.pagecount) || page};
+    lightningPages.set(path, {data: result, expires: Date.now() + 300000});
+    if (lightningPages.size > 12) lightningPages.delete(lightningPages.keys().next().value);
+    return result;
+}
+
+async function searchCatalog(source, query, signal) {
+    if (source !== API_SITES.sdzy) {
+        const {data} = await fetchCatalog(source, API_CONFIG.search.path + encodeURIComponent(query),
+            API_CONFIG.search.headers, signal);
+        return data;
+    }
+    const pages = await Promise.allSettled([
+        lightningPage(0, 1, signal), lightningPage(13, 1, signal), lightningPage(13, 2, signal)
+    ]);
+    const loaded = pages.filter(page => page.status === 'fulfilled');
+    if (!loaded.length) throw pages[0].reason;
+    const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+    const term = normalize(query);
+    const matches = new Map();
+    for (const page of loaded) {
+        for (const item of page.value.list) {
+            if (term && normalize(item.vod_name).includes(term)) matches.set(String(item.vod_id), item);
+        }
+    }
+    return {list: [...matches.values()], partial: loaded.length !== pages.length};
+}
+
+// Chrome 原生 HLS 无法稳定解码闪电分片。换线、测速和历史续播都按当前地址选择引擎。
+function useNativeHls(video, url) {
+    if (!video.canPlayType('application/vnd.apple.mpegurl')) return false;
+    return !(API_SITES.sdzy.mediaHost.test(new URL(url).host) && window.Hls?.isSupported());
+}
+
 // 集号必须来自片源，不能把列表中的第一个条目默认当成第一集。
 function parsePlaylist(item, source) {
     const names = String(item.vod_play_from || '').split('$$$');
@@ -61,7 +109,9 @@ function parsePlaylist(item, source) {
     if (source?.mediaHost) {
         return groups.map(group => group.streams.filter(entry => {
             const url = new URL(entry.url);
-            return url.protocol === 'https:' && url.host === source.mediaHost;
+            const allowed = typeof source.mediaHost === 'string'
+                ? url.host === source.mediaHost : source.mediaHost.test(url.host);
+            return url.protocol === 'https:' && allowed;
         })).find(entries => entries.length) || [];
     }
     const hls = groups.find(group => group.tagged && group.streams.length) || groups.find(group => group.streams.length);
