@@ -726,23 +726,26 @@ async function search() {
         showToast(`搜索内容不能超过 ${SECURITY_CONFIG.maxQueryLength} 个字符`, 'info');
         return;
     }
-    const sources = searchSources();
-    if (sources.length === 0) {
-        showToast(selectedAPIs.length ? '广告筛选后没有可用源，请勾选其他来源或调整筛选' : '请至少选择一个API源', 'warning');
-        return;
-    }
-
     cancelSearch();
-    const filtered = sources.length < selectedAPIs.length;
-    const state = { controllers: new Set(), completed: 0, failed: [], count: 0 };
-    activeSearch = state;
+    const sources = searchSources();
     const results = document.getElementById('results');
     const status = document.getElementById('searchStatus');
     results.replaceChildren();
-    results.setAttribute('aria-busy', 'true');
     document.getElementById('searchArea').classList.remove('flex-1');
     document.getElementById('searchArea').classList.add('mb-8');
     document.getElementById('resultsArea').classList.remove('hidden');
+    if (sources.length === 0) {
+        results.setAttribute('aria-busy', 'false');
+        status.textContent = selectedAPIs.length
+            ? '广告筛选后没有可用片源，请在设置中调整筛选或勾选其他片源。'
+            : '请先在设置中勾选至少一个片源。';
+        return;
+    }
+
+    const filtered = sources.length < selectedAPIs.length;
+    const state = { controllers: new Set(), completed: 0, failed: [], count: 0 };
+    activeSearch = state;
+    results.setAttribute('aria-busy', 'true');
     const updateStatus = () => {
         status.textContent = state.completed < sources.length
             ? `正在搜索 ${state.completed}/${sources.length} 个源，已找到 ${state.count} 条结果`
@@ -797,9 +800,10 @@ async function search() {
     results.setAttribute('aria-busy', 'false');
     if (state.count === 0) {
         const failedAll = state.failed.length === sources.length;
+        const emptyTitle = state.failed.length ? '已响应的片源中没有匹配结果' : '没有找到匹配的结果';
         results.innerHTML = `
             <div class="col-span-full text-center py-16">
-                <h3 class="text-lg font-medium text-gray-400">${failedAll ? '所选数据源暂时无法连接' : '没有找到匹配的结果'}</h3>
+                <h3 class="text-lg font-medium text-gray-400">${failedAll ? '所选数据源暂时无法连接' : emptyTitle}</h3>
                 <p class="mt-1 text-sm text-gray-500">${failedAll ? '请稍后重试，或在设置中更换数据源' : '请尝试其他关键词或更换数据源'}</p>
             </div>`;
     }

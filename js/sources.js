@@ -10,6 +10,10 @@ async function fetchCatalog(source, path, headers, signal, detail = false) {
         });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const data = await response.json();
+        // 如意等目录在搜索成功但没有命中时返回 list: null。详情仍需有效条目。
+        if (!detail && data?.code === 1 && data.total === 0 && data.list === null) {
+            data.list = [];
+        }
         if (!Array.isArray(data?.list)) throw new Error('片源数据无效');
         if (detail) {
             const item = data.list[0];
